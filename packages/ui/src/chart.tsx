@@ -335,7 +335,7 @@ export function BarChart({
               dataKey={keyOf(index)}
               name={one.label}
               stackId="stack"
-              fill={colours[index]}
+              fill={colours[index] ?? colors.chartOther}
               // A hairline of the surface between segments tells neighbours apart.
               stroke={colors.surface3}
               strokeWidth={1}

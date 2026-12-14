@@ -25,6 +25,17 @@ const points = [
   },
 ];
 
+// happy-dom lays nothing out, so every element measures 0 by 0 until given a size.
+// Recharts sizes its container from clientWidth and clientHeight.
+const giveRoom = () => {
+  const spies = [
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600),
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200),
+  ];
+
+  return { restore: () => spies.forEach((spy) => spy.mockRestore()) };
+};
+
 describe("BarChart", () => {
   it("is a figure named by its label, with a legend naming each series", () => {
     render(
@@ -62,10 +73,7 @@ describe("BarChart", () => {
   });
 
   it("draws the bars once it has room", async () => {
-    // happy-dom lays nothing out, so every element measures 0 by 0 until given a size.
-    const size = vi
-      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockReturnValue(DOMRect.fromRect({ width: 600, height: 200 }));
+    const room = giveRoom();
 
     const { container } = render(
       <BarChart label="Tokens" points={points} series={series} height={200} />,
@@ -75,13 +83,11 @@ describe("BarChart", () => {
       expect(container.querySelectorAll(".recharts-bar-rectangle").length).toBeGreaterThan(0),
     );
 
-    size.mockRestore();
+    room.restore();
   });
 
   it("keeps a series' small share visible next to a large one", async () => {
-    const size = vi
-      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockReturnValue(DOMRect.fromRect({ width: 600, height: 200 }));
+    const room = giveRoom();
 
     const { container } = render(
       <BarChart
@@ -129,7 +135,7 @@ describe("BarChart", () => {
 
     expect(upper?.y).toBeCloseTo((lower?.y ?? 0) - (upper?.height ?? 0));
 
-    size.mockRestore();
+    room.restore();
   });
 });
 
