@@ -1,16 +1,18 @@
 import {
   Cause,
+  Channel,
   Clock,
   Context,
-  Crypto,
   Effect,
   Exit,
   Option,
   Ref,
   References,
   Schema,
+  Scope,
   Stream,
 } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { CapturedRequests, CaptureSettingsStore, UsageHistory } from "@via/usage";
 import {
   HttpEffect,
@@ -148,10 +150,7 @@ const clientRequestId = (headers: Record<string, string>) =>
   );
 
 /** The request's own id, a fresh UUIDv4, which names it in the history, its captures and logs. */
-const requestId = Effect.flatMap(Crypto.Crypto, (crypto) =>
-  // A true infra fault (the platform's entropy source failing); no per-request fallback applies.
-  crypto.randomUUIDv4().pipe(Effect.orDie),
-);
+const requestId = Effect.flatMap(SecureRandom.SecureRandom, (random) => random.uuidV4());
 
 /** The usage annotations for a request's log line — absent when none was reported. */
 const usageAnnotations = (usage: Option.Option<TokenUsage>) =>
@@ -715,8 +714,10 @@ export const logRequest = <E, R>(app: Effect.Effect<HttpServerResponse.HttpServe
         // The line waits for the stream only once it runs: a response sent without its body,
         // such as a 204, never runs it. The server starts it as it sends the response, which
         // is before `app` ends, so the request cannot write the line while the stream runs.
-        Stream.unwrap(
-          Effect.as(
+        // The wait begins as the stream starts, not at its first pull, which waits for the
+        // client to read.
+        Stream.fromChannel(
+          Channel.fromTransform((upstream, scope) =>
             Effect.acquireRelease(
               Ref.update(noting, (sofar) => ({
                 ...sofar,
@@ -733,13 +734,19 @@ export const logRequest = <E, R>(app: Effect.Effect<HttpServerResponse.HttpServe
                   })),
                   finish,
                 ),
-            ),
-            around(
-              // Only the first chunk is timed; `tap` would run an effect for every chunk.
-              Stream.onFirst(stream, () =>
-                Effect.flatMap(Clock.currentTimeMillis, (now) =>
-                  note({ firstChunkAt: Option.some(now) }),
-                ).pipe(Effect.andThen(showAttempt)),
+            ).pipe(
+              Scope.provide(scope),
+              Effect.andThen(
+                Channel.toTransform(
+                  around(
+                    // Only the first chunk is timed; `tap` would run an effect for every chunk.
+                    Stream.onFirst(stream, () =>
+                      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+                        note({ firstChunkAt: Option.some(now) }),
+                      ).pipe(Effect.andThen(showAttempt)),
+                    ),
+                  ).channel,
+                )(upstream, scope),
               ),
             ),
           ),
