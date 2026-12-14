@@ -1,5 +1,6 @@
 import type { ModelPrice } from "@via/config";
 import { Effect, Layer, type Redacted } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { adminRoutes, type OpencodeGoEnvironment } from "./admin/routes.ts";
 import { chatCompletions } from "./proxy/chat-completions.ts";
@@ -61,5 +62,7 @@ export const ViaServer = {
       Layer.provide(ModelProtocols.layer),
       Layer.provide(LiveTurns.layer),
       Layer.provide(Settling.layer),
+      // The request ids `logRequest` hands out.
+      Layer.provide(SecureRandom.layerWebCrypto),
     ),
 };

@@ -450,11 +450,14 @@ layer(BunFileSystem.layer)("GET /admin/events", (it) => {
     withAdmin(ok, (via) =>
       Effect.gen(function* () {
         const { states } = yield* listen(via);
+        // The resyncs count from here: the clock only moves once the first state is in.
+        const opened = yield* Clock.currentTimeMillis;
         yield* settled(via, states);
 
-        // Two resyncs look at the state again, and find nothing new to send.
-        for (let resync = 0; resync < 2; resync++) {
-          yield* TestClock.adjust("15 seconds");
+        // Two resyncs look at the state again, and find nothing new to send. The clock stops
+        // on each, so the wait for the changes that come with it starts after the move.
+        for (let resync = 1; resync <= 2; resync++) {
+          yield* TestClock.adjust(opened + 15_000 * resync - (yield* Clock.currentTimeMillis));
           yield* via.timer(COALESCE);
           yield* TestClock.adjust(COALESCE);
         }
