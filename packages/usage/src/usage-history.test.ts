@@ -823,6 +823,10 @@ const sum = (values: ReadonlyArray<number>) => values.reduce((a, b) => a + b, 0)
 const emptied = <A, E>(body: (history: UsageHistory["Service"]) => Effect.Effect<A, E>) =>
   Effect.flatMap(UsageHistory, (usage) => Effect.andThen(usage.clear, body(usage)));
 
+/** The smallest of `timings` that at least `p` of them reach: its nearest rank. */
+const nearestRank = (timings: ReadonlyArray<number>, p: number) =>
+  Option.fromNullishOr(timings.toSorted((a, b) => a - b)[Math.ceil(p * timings.length) - 1]);
+
 layer(UsageHistory.layerMemory)("UsageHistory properties", (shared) => {
   shared.effect.prop(
     "the series and the breakdown both add up to every request's tokens, however they group",
@@ -846,6 +850,56 @@ layer(UsageHistory.layerMemory)("UsageHistory properties", (shared) => {
           expect(sum(groups.map((g) => g.errors))).toBe(
             entries.filter((e) => e.status >= 400 && e.status !== 499).length,
           );
+        }),
+      ),
+  );
+
+  shared.effect.prop(
+    "takes each percentile at its nearest rank, of each group's answered requests and of all",
+    {
+      timings: Arbitrary.array(
+        Arbitrary.schema(
+          Schema.Struct({
+            model: Schema.Literals(["m1", "m2", "m3"]),
+            ms: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 50 })),
+            failed: Schema.Boolean,
+          }),
+        ),
+        { maxLength: 40 },
+      ),
+    },
+    ({ timings }) =>
+      emptied((usage) =>
+        Effect.gen(function* () {
+          yield* Effect.forEach(
+            timings,
+            ({ model, ms, failed }, index) =>
+              usage.record(
+                entry({
+                  requestId: `r${index}`,
+                  model,
+                  status: failed ? 500 : 200,
+                  firstChunkMs: Option.some(ms),
+                }),
+              ),
+            { discard: true },
+          );
+
+          const expected = (model?: string) => {
+            const ms = timings
+              .filter((t) => !t.failed && (model === undefined || t.model === model))
+              .map((t) => t.ms);
+
+            return { p50: nearestRank(ms, 0.5), p95: nearestRank(ms, 0.95) };
+          };
+
+          const result = yield* usage.breakdown({ from: 0, to: 2_000 * HOUR, groupBy: "model" });
+
+          expect(result.firstChunkMs).toEqual(expected());
+
+          for (const group of result.groups) {
+            expect(group.firstChunkMs).toEqual(expected(group.group));
+          }
         }),
       ),
   );
