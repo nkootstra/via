@@ -1376,6 +1376,7 @@ layer(BunFileSystem.layer)("UsageHistory file", (withFs) => {
         yield* sql`DROP TABLE request_attempts`;
         yield* sql`DROP INDEX requests_conversation`;
         yield* sql`DROP INDEX requests_parent`;
+        yield* sql`DROP INDEX requests_conversation_parent`;
 
         for (const column of [
           "conversation_id",
