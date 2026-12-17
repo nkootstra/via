@@ -525,6 +525,11 @@ const migrations = Migrator.fromRecord({
     yield* sql`CREATE INDEX request_attempts_request ON request_attempts (request_id, seq)`;
     yield* sql`CREATE INDEX request_attempts_started ON request_attempts (started_at)`;
   }),
+  // The parents each conversation names, read from the index alone (see `conversationTree`).
+  "8_conversation_parents": Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE INDEX requests_conversation_parent ON requests (conversation_id, parent_conversation_id)`;
+  }),
 });
 
 const make = Effect.gen(function* () {
@@ -837,6 +842,11 @@ const make = Effect.gen(function* () {
    * any of its turns names one other than itself, so one that names it on only some
    * turns is still a sub-agent's. `UNION` keeps each pair once, so a client that names
    * a conversation its own ancestor ends the recursion.
+   *
+   * A step finds its children through `requests_parent`, not by scanning `parents`, which
+   * has no index: a scan for every conversation in the tree took seconds over a few
+   * thousand of them. A child is one whose `parent` is this conversation: it names it,
+   * and no greater one, as `MAX` picks, which `requests_conversation_parent` answers in one seek.
    */
   const conversationTree = (roots: Statement.Fragment) => sql`
     WITH RECURSIVE
@@ -851,7 +861,15 @@ const make = Effect.gen(function* () {
       tree(root, id) AS (
         SELECT id, id FROM parents WHERE ${roots}
         UNION
-        SELECT tree.root, parents.id FROM parents JOIN tree ON parents.parent = tree.id
+        SELECT tree.root, child.conversation_id
+        FROM tree JOIN requests child
+          ON child.parent_conversation_id = tree.id AND child.conversation_id <> tree.id
+        WHERE NOT EXISTS (
+          SELECT 1 FROM requests other
+          WHERE other.conversation_id = child.conversation_id
+            AND other.parent_conversation_id > tree.id
+            AND other.parent_conversation_id <> other.conversation_id
+        )
       )
   `;
 
