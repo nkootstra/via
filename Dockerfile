@@ -16,7 +16,7 @@ RUN bun npm/set-version.ts "$VERSION"
 RUN bun run --cwd apps/web build
 # Baseline x64 runs on CPUs without AVX2 too, as some servers have.
 RUN target=$([ "$TARGETARCH" = arm64 ] && echo linux-arm64 || echo linux-x64-baseline) \
- && bun build apps/cli/src/index.ts --compile --minify --target=bun-$target --outfile /out/via \
+ && bun build apps/cli/src/index.ts --compile --minify --bytecode --format=esm --target=bun-$target --outfile /out/via \
  && mkdir /out/data
 
 # glibc and ca-certificates, no shell, and a non-root user.
