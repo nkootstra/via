@@ -36,7 +36,8 @@ describe("the Ollama section", () => {
     await user.type(address, nas);
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // By its name: the toast that says it was added is a dialog too, and stays for 5 s.
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add Ollama" })).toBeNull());
     expect(state.ollama).toEqual({ address: nas, fromConfig: false });
     const saved = await row();
     expect(within(saved).getByText(nas)).toBeDefined();
