@@ -273,11 +273,7 @@ const modelUsage = (
   },
 });
 
-const PercentileRow = Schema.Struct({
-  group: Schema.String,
-  p50: Schema.OptionFromNullOr(Schema.Finite),
-  p95: Schema.OptionFromNullOr(Schema.Finite),
-});
+const FirstChunkRow = Schema.Struct({ group: Schema.String, ms: Schema.Finite });
 
 const decodeEntries = Schema.decodeUnknownEffect(Schema.Array(UsageEntry));
 
@@ -289,7 +285,7 @@ const decodePoints = Schema.decodeUnknownEffect(Schema.Array(SeriesPoint));
 
 const decodeModelRows = Schema.decodeUnknownEffect(Schema.Array(ModelRow));
 
-const decodePercentiles = Schema.decodeUnknownEffect(Schema.Array(PercentileRow));
+const decodeFirstChunks = Schema.decodeUnknownEffect(Schema.Array(FirstChunkRow));
 
 const decodeCount = Schema.decodeUnknownEffect(Schema.Struct({ n: Schema.Finite }));
 
@@ -423,6 +419,17 @@ const intoBuckets = (
 };
 
 const noPercentiles: Percentiles = { p50: Option.none(), p95: Option.none() };
+
+/** The smallest of `sorted`, ascending, that at least `p` of them reach: its nearest rank. */
+const nearestRank = (sorted: ReadonlyArray<number>, p: number) =>
+  Option.fromNullishOr(sorted[Math.ceil(p * sorted.length) - 1]);
+
+/** The percentiles of `timings`, by nearest rank. */
+const percentilesOf = (timings: ReadonlyArray<number>): Percentiles => {
+  const sorted = timings.toSorted((a, b) => a - b);
+
+  return { p50: nearestRank(sorted, 0.5), p95: nearestRank(sorted, 0.95) };
+};
 
 /** How long a request is kept. */
 const RETENTION = Duration.days(90);
@@ -730,31 +737,38 @@ const make = Effect.gen(function* () {
     return intoBuckets(slots, query.bucket, query.timeZone);
   });
 
-  /** The first-chunk percentiles of each group of `key`, by nearest rank, of answered requests only. */
-  const percentiles = (query: BreakdownQuery, key: ReturnType<typeof grouping>["key"]) =>
-    Effect.flatMap(
-      sql`
-        WITH ranked AS (
-          SELECT
-            ${key} AS "group",
-            first_chunk_ms AS ms,
-            ROW_NUMBER() OVER (PARTITION BY ${key} ORDER BY first_chunk_ms) AS rank,
-            COUNT(*) OVER (PARTITION BY ${key}) AS n
-          FROM requests
-          -- An error that answers at once says nothing of how soon a model starts answering.
-          WHERE ${matching(query)} AND first_chunk_ms IS NOT NULL
-            AND NOT ${failed}
-        )
-        SELECT
-          "group",
-          MIN(CASE WHEN rank >= 0.5 * n THEN ms END) AS p50,
-          MIN(CASE WHEN rank >= 0.95 * n THEN ms END) AS p95
-        FROM ranked
-        GROUP BY "group"
-      `,
-      // Rows only ever come from this query, so they always decode.
-      (rows) => decodePercentiles(rows).pipe(Effect.orDie),
-    );
+  /**
+   * The first-chunk percentiles of each group of `key`, and of them all, of answered
+   * requests only. Taken here from one read of the timings: ranking them in SQL, with a
+   * window over each group and another over all, sorted them twice and took six times as long.
+   */
+  const percentiles = Effect.fn("UsageHistory.percentiles")(function* (
+    query: BreakdownQuery,
+    key: ReturnType<typeof grouping>["key"],
+  ) {
+    const rows = yield* sql`
+      SELECT ${key} AS "group", first_chunk_ms AS ms
+      FROM requests
+      -- An error that answers at once says nothing of how soon a model starts answering.
+      WHERE ${matching(query)} AND first_chunk_ms IS NOT NULL AND NOT ${failed}
+    `;
+
+    // Rows only ever come from this query, so they always decode.
+    const timings = yield* decodeFirstChunks(rows).pipe(Effect.orDie);
+    const byGroup = new Map<string, Array<number>>();
+
+    for (const { group, ms } of timings) {
+      const found = byGroup.get(group);
+
+      if (found === undefined) byGroup.set(group, [ms]);
+      else found.push(ms);
+    }
+
+    return {
+      byGroup: new Map([...byGroup].map(([group, ms]) => [group, percentilesOf(ms)])),
+      overall: percentilesOf(timings.map((timing) => timing.ms)),
+    };
+  });
 
   const breakdown = Effect.fn("UsageHistory.breakdown")(function* (query: BreakdownQuery) {
     const { key, label } = grouping(query.groupBy);
@@ -785,11 +799,7 @@ const make = Effect.gen(function* () {
       Effect.flatMap((found) => decodeModelRows(found).pipe(Effect.orDie)),
     );
 
-    const byGroup = new Map(
-      (yield* percentiles(query, key)).map((row) => [row.group, { p50: row.p50, p95: row.p95 }]),
-    );
-
-    const [overall] = yield* percentiles(query, sql`''`);
+    const { byGroup, overall } = yield* percentiles(query, key);
     const groups = new Map<string, Array<typeof ModelRow.Type>>();
 
     for (const row of rows) groups.set(row.group, [...(groups.get(row.group) ?? []), row]);
@@ -826,7 +836,7 @@ const make = Effect.gen(function* () {
 
     return {
       groups: totalled.toSorted((a, b) => b.requests - a.requests),
-      firstChunkMs: overall === undefined ? noPercentiles : { p50: overall.p50, p95: overall.p95 },
+      firstChunkMs: overall,
     } satisfies Breakdown;
   });
 
