@@ -25,6 +25,8 @@ if (!(await Bun.file(`${here}/../apps/web/dist/embedded.ts`).exists())) {
 for (const [os, arch, target] of TARGETS) {
   if (hostOnly && (os !== process.platform || arch !== process.arch)) continue;
   const outfile = `${here}/via-${os}-${arch}/bin/via`;
-  await Bun.$`bun build ${entry} --compile --minify --target=${target} --outfile ${outfile}`.quiet();
+  // Bytecode spares the binary parsing its code at every start; it needs the ESM format,
+  // as the CLI uses `import.meta`.
+  await Bun.$`bun build ${entry} --compile --minify --bytecode --format=esm --target=${target} --outfile ${outfile}`.quiet();
   console.log(`built ${outfile}`);
 }
