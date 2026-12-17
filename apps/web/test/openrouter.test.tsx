@@ -51,7 +51,10 @@ describe("the OpenRouter section", () => {
     await user.type(within(dialog).getByLabelText("API key"), apiKey);
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // By its name: the toast that says it was added is a dialog too, and stays for 5 s.
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Add an OpenRouter key" })).toBeNull(),
+    );
     expect(state.openrouter).toEqual(saved);
     const added = await row();
     expect(within(added).getByText("…abcd")).toBeDefined();
