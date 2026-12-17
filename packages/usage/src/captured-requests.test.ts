@@ -1,6 +1,6 @@
 import { BunFileSystem } from "@effect/platform-bun";
 import { describe, expect, it, layer } from "@effect/vitest";
-import { Duration, Effect, Fiber, FileSystem, Option, Stream } from "effect";
+import { Duration, Effect, Fiber, FileSystem, Option, Predicate, Stream, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { CapturedRequests } from "./captured-requests.ts";
 import type { CapturedRequest } from "./entry.ts";
@@ -79,13 +79,35 @@ describe("CapturedRequests", () => {
     ),
   );
 
-  it.effect("says which of more requests than SQLite takes parameters it has", () =>
+  // A conversation can have more turns than SQLite takes parameters. Bun's SQLite takes
+  // 500,000, too many to send in a test that runs in time, so it counts the parameters
+  // the query binds: as many as the ids would fail a long enough conversation.
+  it.effect("says which of many requests it has, with a fixed number of parameters", () =>
     store((requests) =>
       Effect.gen(function* () {
-        yield* requests.keep(captured({ requestId: "r-299999" }));
-        const ids = Array.from({ length: 300_000 }, (_, i) => `r-${i}`);
+        yield* requests.keep(captured({ requestId: "r-999" }));
+        const ids = Array.from({ length: 1_000 }, (_, i) => `r-${i}`);
+        const spans: Array<Tracer.NativeSpan> = [];
 
-        expect(yield* requests.which(ids)).toEqual(["r-299999"]);
+        const tracer = Tracer.make({
+          span(options) {
+            const span = new Tracer.NativeSpan(options);
+            spans.push(span);
+
+            return span;
+          },
+        });
+
+        expect(yield* requests.which(ids).pipe(Effect.withTracer(tracer))).toEqual(["r-999"]);
+
+        const statements = spans.flatMap((span) => {
+          const text = span.attributes.get("db.query.text");
+
+          return Predicate.isString(text) ? [text] : [];
+        });
+
+        expect(statements).toHaveLength(1);
+        expect(statements[0]?.split("?").length).toBeLessThan(10);
       }),
     ),
   );
