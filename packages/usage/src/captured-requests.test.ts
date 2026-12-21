@@ -36,7 +36,14 @@ const leftAnywhere = (path: string, text: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const directory = path.slice(0, path.lastIndexOf("/"));
-    const files = yield* fs.readDirectory(directory);
+
+    // The WAL is read before the database: the store's own prune may checkpoint between the two
+    // reads, copying the WAL into the database and then emptying it. Read the other way round,
+    // a row could be in neither copy: not yet in the database read, and gone from the WAL read.
+    const files = (yield* fs.readDirectory(directory)).toSorted(
+      (a, b) => Number(b.endsWith("-wal")) - Number(a.endsWith("-wal")),
+    );
+
     const contents = yield* Effect.forEach(files, (file) => fs.readFile(`${directory}/${file}`));
 
     return contents.some((bytes) => new TextDecoder("latin1").decode(bytes).includes(text));
