@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@stylexjs/stylex": "catalog:",
-    "@tanstack/react-query": "5.108.6",
+    "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-start": "1.170.1",
     "@via/server": "workspace:*",
@@ -42,7 +42,7 @@
     "@vitejs/plugin-react": "6.3.1",
     "axe-core": "4.14.1",
     "happy-dom": "catalog:",
-    "msw": "3.0.9",
+    "msw": "3.0.10",
     "vite": "catalog:",
     "vitest": "catalog:"
   }
