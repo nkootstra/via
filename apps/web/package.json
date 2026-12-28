@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@stylexjs/stylex": "catalog:",
-    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-query": "5.108.9",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-start": "1.170.1",
     "@via/server": "workspace:*",
@@ -28,7 +28,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@mswjs/interceptors": "0.45.15",
+    "@mswjs/interceptors": "0.45.16",
     "@testing-library/dom": "catalog:",
     "@testing-library/react": "catalog:",
     "@testing-library/user-event": "catalog:",
@@ -42,7 +42,7 @@
     "@vitejs/plugin-react": "6.3.1",
     "axe-core": "4.14.1",
     "happy-dom": "catalog:",
-    "msw": "3.0.10",
+    "msw": "3.0.13",
     "vite": "catalog:",
     "vitest": "catalog:"
   }
