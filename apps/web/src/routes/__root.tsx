@@ -2,7 +2,13 @@ import "virtual:via-theme.css";
 import "../app.css";
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import type { LiveUpdates } from "../api/live.ts";
-import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import {
+  ClientOnly,
+  createRootRouteWithContext,
+  HeadContent,
+  Outlet,
+  Scripts,
+} from "@tanstack/react-router";
 import { ThemeColor, themeScript, ToastProvider } from "@via/ui";
 import { MotionConfig } from "motion/react";
 import { useMotion } from "../lib/motion.ts";
@@ -72,7 +78,12 @@ function Root() {
       {/* Every spring and fade holds still for a viewer who asks for less motion, here or in their system. */}
       <MotionConfig reducedMotion={reduced ? "always" : "user"}>
         <ToastProvider>
-          <Outlet />
+          {/* Only once the shell is hydrated. React hydrates an outlet's Suspense boundary
+              after the rest, by when the router may have the page ready: that isn't the
+              empty boundary the shell holds, and React would report a mismatch. */}
+          <ClientOnly>
+            <Outlet />
+          </ClientOnly>
         </ToastProvider>
       </MotionConfig>
     </QueryClientProvider>

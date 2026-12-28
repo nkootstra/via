@@ -2,6 +2,7 @@ import { BunFileSystem } from "@effect/platform-bun";
 import { expect, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import { reply } from "@via/codex-upstream/testing";
+import { chromium, webkit } from "playwright";
 import {
   adminKey,
   launchVia,
@@ -51,6 +52,21 @@ const adminBeforeFirstCard = `(() => {
     .map((entry) => new URL(entry.name).pathname)
     .filter((path) => path.startsWith("/admin"));
 })()`;
+
+/**
+ * Holds back each turn of React's scheduler, which runs on a MessageChannel, so
+ * the router has a page ready before React is done hydrating the shell. A busy
+ * browser does the same now and then.
+ */
+const slowReact = `
+  globalThis.MessageChannel = class extends MessageChannel {
+    constructor() {
+      super();
+      const post = this.port2.postMessage.bind(this.port2);
+      this.port2.postMessage = (message) => setTimeout(() => post(message), 30);
+    }
+  };
+`;
 
 layer(BunFileSystem.layer)("the admin UI in a browser", (it) => {
   it.effect.runIf(withBinary)("loads with no console errors or CSP violations", () =>
@@ -121,6 +137,25 @@ layer(BunFileSystem.layer)("the admin UI in a browser", (it) => {
       expect(problems).toEqual([]);
     }),
   );
+
+  for (const engine of [chromium, webkit]) {
+    it.effect.runIf(withBinary)(
+      `hydrates the shell when a page is ready before React is, in ${engine.name()}`,
+      () =>
+        Effect.gen(function* () {
+          const via = yield* viaWithUi;
+          const { page, problems } = yield* openPage(`slow-react-${engine.name()}`, {}, engine);
+          yield* Effect.promise(() => page.addInitScript(slowReact));
+
+          // Signed out, then signed in, whose shell carries the state a page needs.
+          yield* signIn(page, via.url);
+          yield* Effect.promise(() => page.goto(`${via.url}/ui/keys`));
+          yield* visible(page, "Keys");
+
+          expect(problems).toEqual([]);
+        }),
+    );
+  }
 
   it.effect.runIf(withBinary)("paints a stored dark theme from the first frame", () =>
     Effect.gen(function* () {
